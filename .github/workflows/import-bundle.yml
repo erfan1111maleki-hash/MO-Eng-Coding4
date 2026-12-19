@@ -1,0 +1,55 @@
+name: Import MO Eng Coding bundle
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Reassemble and extract project ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          parts = sorted(Path('.').glob('MO-Eng-Coding4-bundle.part*'))
+          if len(parts) != 2:
+              raise SystemExit(f'Expected 2 bundle parts, found {len(parts)}')
+          with open('/tmp/mo-eng-bundle.zip', 'wb') as out:
+              for part in parts:
+                  with part.open('rb') as src:
+                      while True:
+                          block = src.read(1024 * 1024)
+                          if not block:
+                              break
+                          out.write(block)
+          PY
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('/tmp/mo-eng-bundle.zip') as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f'ZIP integrity error: {bad}')
+              z.extractall('.')
+          PY
+
+      - name: Commit extracted project files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extracted changes to commit."
+          else
+            git commit -m "Import MO Eng Coding three-voice project"
+            git push
+          fi
